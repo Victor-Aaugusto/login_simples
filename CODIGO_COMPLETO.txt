@@ -1,0 +1,359 @@
+================================================================================
+                        EXERCÍCIO 4 - CÓDIGO COMPLETO (ATUALIZADO)
+================================================================================
+
+ATUALIZADO: 2026-06-21
+
+📁 ESTRUTURA DO PROJETO:
+exercicio4/
+├── package.json
+├── src/
+│   ├── server.js
+│   ├── controler/
+│   │   ├── base.js
+│   │   ├── dashboard.js
+│   │   └── admin.js
+│   ├── middleware/
+│   │   └── middleware_auth.js
+│   ├── model/
+│   │   └── users.js
+│   └── rotas/
+│       ├── rotas-auth.js
+│       ├── dash_rotas.js
+│       └── admin_rotas.js
+
+================================================================================
+📦 ARQUIVO: package.json
+================================================================================
+
+{
+  "name": "exercicio4",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "nodemon src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "nodemon": "^3.1.14"
+  }
+}
+
+================================================================================
+📄 ARQUIVO: src/server.js
+================================================================================
+
+const express = require ('express')
+const { auth_route } = require('./rotas/rotas-auth')
+const dashboard = require('./rotas/dash_rotas')
+const admin_rota = require('./rotas/admin_rotas')
+
+
+const app = express()
+
+
+app.use(express.json())
+app.use(express.urlencoded({extended: true}))
+app.use(auth_route)
+app.use(dashboard)
+app.use(admin_rota)
+
+const porta = 3000
+
+app.listen(porta, () =>{
+    console.log('Servidor iniciado!')
+})
+
+================================================================================
+📄 ARQUIVO: src/controler/base.js
+================================================================================
+
+const users = require("../model/users")
+const jwt = require('jsonwebtoken')
+
+const secret_key = '123456789'
+
+module.exports = {
+    // GET retorna home
+    index: (req, res) =>{
+        res.json({message: 'Bem vindo!'})
+    },
+    // POST cadastra usuario
+    registro: (req, res) => {
+        const {nome, email, password} = req.body
+
+        if(!nome || !email || !password){
+           return res.status(400).json({message: 'Dados inválidos!'})
+        }
+
+        if(typeof nome !== 'string' || typeof email !== 'string' || password.length <= 3){
+           return res.status(400).json({message: 'Formato de dados inválidos'})
+        }
+
+        const user = users.find(user => user.email === email)
+
+        if(user){
+            return res.status(400).json({message: 'Email já existe!'})
+        }
+
+        const newUser = {nome, email, password, role: 'standard'}
+
+        users.push(newUser)
+
+        res.status(201).json(users)
+    },
+    // POST faz login
+    login: (req, res) =>{
+        const {email, password} = req.body
+
+        const user = users.find(user => user.email === email)
+
+        if(!user){
+            return res.status(404).json({message: 'Usuário não localizado!'})
+        }
+
+        if(user.password !== password){
+            return res.status(401).json({message: 'Usuário ou senha inválidos!'})
+        }
+
+        const payload = user.email
+
+        const token = jwt.sign({email: payload}, secret_key, {expiresIn: '1h'})
+
+        res.status(200).json({user: user, token: token})
+    }
+}
+
+================================================================================
+📄 ARQUIVO: src/controler/dashboard.js
+================================================================================
+
+const users = require("../model/users")
+
+module.exports ={
+    dashboard: (req, res) => {
+        const users_auth = req.authenticated.nome
+        res.status(200).json({message: `Bem vindo ${users_auth}`})
+    },
+    visitante: (req, res) =>{
+        res.json({message: 'Bem vindo visitante. Faça o login!'})
+    }
+}
+
+================================================================================
+📄 ARQUIVO: src/controler/admin.js
+================================================================================
+
+let users = require("../model/users")
+
+module.exports ={
+    users: (req, res) =>{
+        
+        const users_security = users.map(user =>{
+            return {nome: user.nome, email: user.email, role: user.role}
+        })
+
+        res.status(200).json(users_security)
+    },
+    createAdmin: (req, res) => {
+        const { email } = req.body 
+
+        if(!email){
+            return res.status(400).json({message: 'Usário inválido!'})
+        }
+
+        const user = users.findIndex(user => user.email === email)
+
+        if(user === -1){
+            return res.status(400).json({message: 'Usário não localizado!'})
+        }
+
+        users[user].role = 'admin'
+
+        const list_users = users.map(user => {
+            return {nome: user.nome, email: user.email}
+        })
+
+        res.status(201).json(list_users)
+    },
+    deleteUser: (req, res) => {
+        const {email} = req.params
+
+        if(!email){
+            return res.status(400).json({message: 'Usário inválido!'})
+        }
+
+        const user = users.find(user => user.email === email)
+
+        if(!user){
+            return res.status(400).json({message: 'Usuário não localizado!'})
+        }
+
+        users = users.filter(user => user.email !== email)
+
+        res.status(200).json({message: 'Usuário excluido com sucesso!'})
+    }
+}
+
+================================================================================
+📄 ARQUIVO: src/middleware/middleware_auth.js
+================================================================================
+
+const jwt = require('jsonwebtoken')
+const users = require('../model/users')
+
+const secret_key = '123456789'
+
+const middleWare_Auth = (req, res, next) => {
+    const dataToken = req.headers.authorization
+
+    if(!dataToken){
+        return res.status(401).json({message: 'Token inválido'})
+    }
+
+    const token = dataToken.split(' ')[1]
+    
+    try {
+        const decodedToken = jwt.verify(token, secret_key)
+
+        if(!decodedToken){
+            return res.status(401).json({message: 'Faça login!'})
+        }
+
+        const user = users.find(user => decodedToken.email === user.email)
+
+        req.authenticated = user
+
+        next()
+
+    } catch (error) {
+        console.log(error.message)
+        return res.status(401).json({message: 'Faça login!'})
+    }
+}
+
+const isAdmin = (req, res, next) => {
+    const user = req.authenticated.role
+    
+    if(user !== 'admin'){
+        return res.status(401).json({message: 'Usuário não autenticado!'})
+    }
+
+    next()
+}
+
+module.exports = 
+{middleWare_Auth,
+isAdmin
+}
+
+================================================================================
+📄 ARQUIVO: src/model/users.js
+================================================================================
+
+let users = [
+    {nome: 'victor', email: 'teste@teste.com' , password: "1234", role: 'admin'}
+]
+
+module.exports = users
+
+================================================================================
+📄 ARQUIVO: src/rotas/rotas-auth.js
+================================================================================
+
+const express = require('express')
+const controler_auth = require('../controler/base')
+
+const auth_route = express.Router()
+
+auth_route.get('/', controler_auth.index)
+
+auth_route.post('/registro', controler_auth.registro)
+
+auth_route.post('/login', controler_auth.login)
+
+
+
+module.exports = {
+    auth_route
+}
+
+================================================================================
+📄 ARQUIVO: src/rotas/dash_rotas.js
+================================================================================
+
+const express = require('express')
+const dashboard = require('../controler/dashboard')
+const middleWare = require('../middleware/middleware_auth')
+
+const dash_rota = express.Router()
+
+dash_rota.get('/dashboard', middleWare.middleWare_Auth, dashboard.dashboard)
+
+dash_rota.get('/visitante', dashboard.visitante)
+
+module.exports = dash_rota
+
+================================================================================
+📄 ARQUIVO: src/rotas/admin_rotas.js
+================================================================================
+
+const express = require('express')
+const middleWare = require('../middleware/middleware_auth')
+const admin = require('../controler/admin')
+
+const admin_rota = express.Router()
+
+admin_rota.get('/users', middleWare.middleWare_Auth, middleWare.isAdmin, admin.users)
+admin_rota.patch('/users/admin', middleWare.middleWare_Auth, middleWare.isAdmin, admin.createAdmin)
+admin_rota.delete('/users/delete/:email', middleWare.middleWare_Auth, middleWare.isAdmin, admin.deleteUser)
+
+module.exports = admin_rota
+
+================================================================================
+📋 RESUMO DO PROJETO
+================================================================================
+
+Este projeto é um servidor Express com autenticação JWT que oferece:
+
+✅ FUNCIONALIDADES:
+- Rota GET '/' - Página inicial
+- Rota POST '/registro' - Cadastro de novo usuário
+- Rota POST '/login' - Login com geração de token JWT
+- Rota GET '/dashboard' - Acesso ao dashboard (requer autenticação)
+- Rota GET '/visitante' - Mensagem para visitantes
+- Rota GET '/users' - Lista de usuários (apenas `admin`)
+- Rota PATCH '/users/admin' - Promove usuário a admin (apenas `admin`)
+- Rota DELETE '/users/delete/:email' - Remove usuário (apenas `admin`)
+
+🔐 AUTENTICAÇÃO:
+- Usa JWT (jsonwebtoken) para autenticação
+- Chave secreta: '123456789'
+- Token expira em 1 hora
+- Middleware verifica token no header 'Authorization'
+
+👥 MODELO DE USUÁRIO:
+- nome: string
+- email: string (único)
+- password: string (mínimo 4 caracteres)
+- role: 'admin' ou 'standard'
+
+⚙️ DEPENDÊNCIAS:
+- express: ^5.2.1
+- jsonwebtoken: ^9.0.3
+- nodemon: ^3.1.14
+
+🚀 EXECUTAR PROJETO:
+
+```
+npm install
+npm run dev
+```
+
+================================================================================
